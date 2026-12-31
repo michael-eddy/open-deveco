@@ -86,7 +86,7 @@ HAP、HSP 和 HAR 使用模块名，APP 使用工程范围。重建先执行 cle
 
 ## 当前工具边界
 
-Arkdown 0.1.7 支持 debug、release 和 test。工程声明的其他模式原样传递，失败时保留 CLI 诊断。关闭「要求签名产物」后仍遵循产品策略，无法禁止 CLI 读取签名配置。上游跟踪了[原子化服务校验](https://github.com/richerfu/arkdown/issues/32)、[自定义模式](https://github.com/richerfu/arkdown/issues/33)、[签名策略](https://github.com/richerfu/arkdown/issues/34)与 [DebugLine](https://github.com/richerfu/arkdown/issues/35)。
+Arkdown 0.1.7 支持 debug、release 和 test；0.1.10+ 额外支持在根 `hvigorfile.{ts,js}` / `hvigorconfig.{ts,js}` 中通过 `afterNodeEvaluate` / `beforeNodeEvaluate` / `setBuildProfileOpt` 动态注入 `signingConfigs`，并提供 `--sign` / `--no-sign` 选项（`--sign` 会强制 `signingPolicy = 'require'`，不支持未启用 `ohos.sign.har` 的 `har` 目标）。工程声明的其他模式原样传递，失败时保留 CLI 诊断。关闭「要求签名产物」后仍遵循产品策略，无法禁止 CLI 读取签名配置。上游跟踪了[原子化服务校验](https://github.com/richerfu/arkdown/issues/32)、[自定义模式](https://github.com/richerfu/arkdown/issues/33)、[签名策略](https://github.com/richerfu/arkdown/issues/34)与 [DebugLine](https://github.com/richerfu/arkdown/issues/35)。
 
 原子保存产生的临时文件可能被监听器判为缺失的源文件，见 [Arkdown #36](https://github.com/richerfu/arkdown/issues/36)。
 
@@ -97,6 +97,8 @@ Arkdown 0.1.7 支持 debug、release 和 test。工程声明的其他模式原�
 [设备测试](module-test.md) 通过 `BuildService::sign_hap` 复用产品签名配置。调用方提供工程根目录、产品名和本次打包的未签名 HAP。构建服务负责解析凭据并返回带签名状态的产物。
 
 `BuildRequest.product_name` 指定 `app.products` 中的产品。请求签名时，构建器精确查找该产品的 `signingConfig`，再按名称查找 `app.signingConfigs`。多个产品可共用配置，也可以分别指定调试和发布材料。配置缺失、重名、材料无效或签名失败均会中止签名构建。普通构建在所选产品启用「构建时签名」或当前配置勾选「要求签名产物」时请求签名。运行和调试需要安装时始终请求签名。HAR 不参与安装与应用签名。
+
+当 `build-profile.json5` 未声明静态 `signingConfigs`（返回 `MISSING_SIGNING_CONFIG`）但工程根目录存在动态签名脚本（`hvigorfile.{ts,js}` / `hvigorconfig.{ts,js}` 包含 `signingConfigs` 且调用 `setBuildProfileOpt`、`afterNodeEvaluate` 或 `beforeNodeEvaluate`）时，`Build` / `Rebuild` 构建 `HAP`、`HSP` 与 `APP` 会自动启用 `dynamic_signing` 并置 `req.sign = true`（即使入参未勾选签名），在 Arkdown 后端透传 `--sign`、优选并校验 `*-signed.*` 产物；若仍产出未签名包则直接失败。签名脚本从环境变量读取的口令（如 `OHOS_STORE_PASSWORD`、`OHOS_KEY_PASSWORD`）须由启动 IDE 的进程环境继承，[runner.rs](../crates/build/src/runner.rs) 会在日志和诊断输出前脱敏。
 
 对于要求签名的 HAP、HSP 和 APP，构建器核对构建后端已签名产物的签名者指纹，或使用 [hapsigner](../crates/build/src/signing.rs) 为未签名产物签名。写入正式文件前，`ApplicationVerifier` 检查签名块与内容摘要，构建器检查证书与 Profile 的有效期及签名者指纹。验签结果表示内容完整和证书匹配，设备信任策略与商店审核仍由对应平台决定。
 

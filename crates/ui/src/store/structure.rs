@@ -352,8 +352,33 @@ pub(crate) fn popup_open() -> bool {
     popup_open_signal().with(|state| state.0)
 }
 
+fn expand_ancestors(items: &[StructureSymbol], target: usize, expanded: &mut HashMap<usize, bool>) {
+    let mut depth = items[target].symbol.depth;
+    for i in (0..target).rev() {
+        if depth == 0 {
+            break;
+        }
+        if items[i].symbol.depth < depth {
+            expanded.insert(i, true);
+            depth = items[i].symbol.depth;
+        }
+    }
+}
+
+fn popup_form_for_caret(items: &[StructureSymbol], cursor: (u32, u32)) -> PopupForm {
+    let mut form = PopupForm::default();
+    if let Some(target) = current(items, cursor, true) {
+        expand_ancestors(items, target, &mut form.expanded);
+        let rows = popup_visible_with(items, "", &form.expanded);
+        form.selected = rows.iter().position(|row| row.index == target).unwrap_or(0);
+    }
+    form
+}
+
 pub(crate) fn open_popup() {
-    popup_form().set(PopupForm::default());
+    let cursor = editor_cursor_pos();
+    let form = symbols().with_untracked(|items| popup_form_for_caret(items, cursor));
+    popup_form().set(form);
     popup_open_signal().set(PopupOpen(true));
 }
 
@@ -721,6 +746,25 @@ mod tests {
         assert_eq!(popup_restored_selection(&items, Some(&inner.item)), 3);
         assert_eq!(popup_restored_selection(&items, Some(&items[2])), 2);
         assert_eq!(popup_restored_selection(&items, None), 0);
+    }
+
+    #[test]
+    fn popup_open_selects_innermost_symbol_and_expands_ancestors() {
+        let mut items = fixture();
+        // Field `title` (index 1) at line 2, col 18
+        let field_form = popup_form_for_caret(&items, (2, 18));
+        assert_eq!(field_form.selected, 1);
+        assert!(field_form.query.is_empty());
+        // Nested function `inner` (index 3) inside `z` (index 2)
+        let nested_form = popup_form_for_caret(&items, (4, 14));
+        assert_eq!(nested_form.expanded.get(&2), Some(&true));
+        let rows = popup_visible_with(&items, "", &nested_form.expanded);
+        assert_eq!(rows[nested_form.selected].index, 3);
+        // With bounded LSP ranges, a blank line outside all symbols selects root item 0
+        items[5].range.end = TextPosition { line: 8, column: 0 };
+        let outside = popup_form_for_caret(&items, (100, 1));
+        assert_eq!(outside.selected, 0);
+        assert!(outside.expanded.is_empty());
     }
 
     #[test]

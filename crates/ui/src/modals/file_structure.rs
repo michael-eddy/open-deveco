@@ -140,6 +140,12 @@ fn symbol_row(value: ReadSignal<Row>, position: ReadSignal<usize>) -> impl IntoE
                     )
             },
         ));
+    let row_ref = element_ref();
+    effect(move || {
+        if active() {
+            row_ref.reveal(Default::default());
+        }
+    });
     view()
         .test_id(&format!("file-structure-row-{index}"))
         .w_full()
@@ -150,6 +156,7 @@ fn symbol_row(value: ReadSignal<Row>, position: ReadSignal<usize>) -> impl IntoE
         .child(chevron)
         .child(
             button()
+                .element_ref(&row_ref)
                 .test_id(&format!("file-structure-item-{index}"))
                 .selected(active)
                 .expanded(expanded)
@@ -451,8 +458,8 @@ mod tests {
         app.press_key("mod+f12")?;
         app.wait_for("id:file-structure-modal")?;
         app.wait_for("id:file-structure-row-0")?;
-        app.wait_for("Selected 0")?;
-        app.press_key("down")?;
+        app.wait_for("Selected 2")?;
+        app.press_key("up")?;
         app.wait_for("Selected 1")?;
         app.press_key("down")?;
         app.wait_for("Selected 2")?;
@@ -650,9 +657,6 @@ mod tests {
         app.press_key("mod+f12")?;
         app.wait_for("id:file-structure-modal")?;
         app.wait_for("id:file-structure-row-2")?;
-        app.press_key("down")?;
-        app.wait_for("Selected 1")?;
-        app.press_key("down")?;
         app.wait_for("Selected 2")?;
         app.press_key("right")?;
         app.wait_for("id:file-structure-row-3")?;

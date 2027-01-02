@@ -219,13 +219,19 @@ fn recent_row(index: usize, location: store::navigation::RecentLocation) -> impl
                         .text_color(|| theme().muted_foreground),
                 ),
         )
-        .child(code::snippet(
-            &format!("recent-location-code-{index}"),
-            &location.lines,
-            location.target,
-            &location.path,
-            9,
-        ))
+        .child({
+            let start = location.target.saturating_sub(2);
+            let end = (location.target + 3).min(location.lines.len());
+            let window = location.lines.get(start..end).unwrap_or(&location.lines);
+            let target = location.target.saturating_sub(start);
+            code::numbered_snippet(
+                &format!("recent-location-code-{index}"),
+                window,
+                target,
+                &location.path,
+                5,
+            )
+        })
 }
 
 pub(crate) fn recent_locations_modal() -> impl IntoElement {

@@ -120,6 +120,29 @@ pub(crate) fn snippet(
     path: &std::path::Path,
     max_lines: usize,
 ) -> AnyElement {
+    snippet_view(test_id, lines, target, path, max_lines, false)
+}
+
+/// Variant of [`snippet`] that renders the original source line numbers in a
+/// gutter beside the read-only editor while keeping the target line highlight.
+pub(crate) fn numbered_snippet(
+    test_id: &str,
+    lines: &[(u32, String)],
+    target: usize,
+    path: &std::path::Path,
+    max_lines: usize,
+) -> AnyElement {
+    snippet_view(test_id, lines, target, path, max_lines, true)
+}
+
+fn snippet_view(
+    test_id: &str,
+    lines: &[(u32, String)],
+    target: usize,
+    path: &std::path::Path,
+    max_lines: usize,
+    show_line_numbers: bool,
+) -> AnyElement {
     let code: SharedString = lines
         .iter()
         .map(|(_, line)| line.as_str())
@@ -138,40 +161,78 @@ pub(crate) fn snippet(
         .unwrap_or_default()
         .to_owned();
     let language: SharedString = language_name(&hint);
-    view()
+    let editor_view = editor()
+        .test_id(test_id)
+        .accessibility_label(tr("kit.snippet"))
+        .classes(crate::theme::editor_classes())
+        .flex_1()
+        .min_w(px(0.))
+        .h(height)
+        .read_only(true)
+        .line_numbers(false)
+        .scroll_beyond_last_line(nsh_base::editor::EditorScrollBeyond::None)
+        .language(Some(language))
+        .value(Some(code))
+        .font_family(Some(SharedString::from("monospace")))
+        .fixed_code_typography(12., 18.)
+        .decorations(move || {
+            let mut decoration = EditorDecoration::default();
+            decoration.range = EditorRange::new(
+                EditorPosition::new(target as u32, 0),
+                EditorPosition::new(target as u32, target_end),
+            );
+            decoration.line_class = Some("bg-amber-500/20".into());
+            vec![decoration]
+        })
+        .bg(|| crate::theme::role("editor-background"))
+        .text_color(|| crate::theme::role("editor-foreground"));
+    let mut container = view()
         .w_full()
         .min_w(px(0.))
+        .flex_row()
         .rounded(px(4.))
         .border_1()
         .border_color(|| theme().border)
-        .overflow_hidden()
-        .child(
-            editor()
-                .test_id(test_id)
-                .accessibility_label(tr("kit.snippet"))
-                .classes(crate::theme::editor_classes())
-                .w_full()
-                .h(height)
-                .read_only(true)
-                .line_numbers(false)
-                .scroll_beyond_last_line(nsh_base::editor::EditorScrollBeyond::None)
-                .language(Some(language))
-                .value(Some(code))
-                .font_family(Some(SharedString::from("monospace")))
-                .fixed_code_typography(12., 18.)
-                .decorations(move || {
-                    let mut decoration = EditorDecoration::default();
-                    decoration.range = EditorRange::new(
-                        EditorPosition::new(target as u32, 0),
-                        EditorPosition::new(target as u32, target_end),
-                    );
-                    decoration.line_class = Some("bg-amber-500/20".into());
-                    vec![decoration]
-                })
-                .bg(|| crate::theme::role("editor-background"))
-                .text_color(|| crate::theme::role("editor-foreground")),
-        )
-        .into_element()
+        .overflow_hidden();
+    if show_line_numbers {
+        let digits = lines
+            .last()
+            .map(|(n, _)| n.to_string().len())
+            .unwrap_or(1)
+            .max(2);
+        let gutter_width = px(digits as f32 * 7.5 + 14.);
+        let mut gutter = view()
+            .test_id(&format!("{test_id}-gutter"))
+            .w(gutter_width)
+            .h(height)
+            .flex_shrink_0()
+            .flex_col()
+            .py(px(6.))
+            .pr_2()
+            .items_end()
+            .border_r_1()
+            .border_color(|| theme().border)
+            .bg(|| crate::theme::role("editor-background"));
+        for (idx, (line_no, _)) in lines.iter().enumerate() {
+            let is_target = idx == target;
+            gutter = gutter.child(
+                text(line_no.to_string())
+                    .h(px(18.))
+                    .text_size(px(11.))
+                    .line_height(px(18.))
+                    .font_family("monospace")
+                    .text_color(move || {
+                        if is_target {
+                            theme().foreground
+                        } else {
+                            theme().muted_foreground
+                        }
+                    }),
+            );
+        }
+        container = container.child(gutter);
+    }
+    container.child(editor_view).into_element()
 }
 
 pub(crate) fn format_bytes(bytes: u64) -> String {

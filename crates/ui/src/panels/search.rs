@@ -481,6 +481,28 @@ fn scope_menu() -> impl IntoElement {
 }
 fn header() -> View {
     let field = element_ref();
+    let query_focused = signal(false);
+    field.on_focus_in(move || query_focused.set(true));
+    field.on_focus_out(move || query_focused.set(false));
+    effect(move || {
+        if !query_focused.get() || !dialog::visible() {
+            return;
+        }
+        for (key, forward) in [("up", false), ("down", true)] {
+            nsh_core::element::on_key_with(
+                key,
+                nsh_core::element::KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    over_focused: nsh_core::keymap::OverFocused::Always,
+                    repeat: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    dialog::move_selection(false, forward, false);
+                },
+            );
+        }
+    });
     let directory = computed(|| state().with(|s| s.directory.clone()));
     crate::controls::viewport::reveal_field(field);
     let serial = computed(|| state().with(|s| s.focus));
@@ -534,6 +556,10 @@ fn header() -> View {
                         .on_submit(|_: &str| {
                             if dialog::visible() {
                                 dialog::remember();
+                                if dialog::has_hit() {
+                                    dialog::open_selected();
+                                    return;
+                                }
                             }
                             search();
                         }),

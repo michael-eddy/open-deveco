@@ -969,7 +969,10 @@ pub(crate) fn editor_only(id: &str) -> bool {
     let apple = runtime_apple_keys();
     id.starts_with("editing.")
         || id.starts_with("refactor_tools.")
-        || matches!(id, "navigation.next_match" | "modals.code_actions_title")
+        || matches!(
+            id,
+            "navigation.next_match" | "modals.code_actions_title" | "modals.rename_symbol_title"
+        )
         || (apple && matches!(id, "source.show_api" | "source.this" | "source.types"))
 }
 
@@ -1265,6 +1268,7 @@ mod tests {
 
     #[test]
     fn presets_have_no_duplicate_or_invalid_shortcuts() {
+        assert!(editor_only("modals.rename_symbol_title"));
         for preset in [KeymapPreset::DevEco, KeymapPreset::VsCode] {
             for apple in [false, true] {
                 let prefs = KeymapSettings {

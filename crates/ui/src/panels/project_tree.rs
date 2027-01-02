@@ -1545,6 +1545,7 @@ impl Tree {
                 "home",
                 "end",
                 "f2",
+                "shift+f6",
                 "f6",
                 "delete",
                 "backspace",
@@ -1571,7 +1572,7 @@ impl Tree {
                                 let name = id.strip_prefix("/scratches/").unwrap_or_default();
                                 if let Some(file) = store::scratch::list_entry(name) {
                                     match key {
-                                        "f2" => store::scratch::open_rename(
+                                        "f2" | "shift+f6" => store::scratch::open_rename(
                                             &file.name,
                                             file.path.clone(),
                                         ),
@@ -1586,7 +1587,7 @@ impl Tree {
                             _ if tree_view::external(id) => (),
                             "mod+v" => tree_ops::paste(&parent(&node)),
                             _ if node.root_path.is_some() => (),
-                            "f2" => rename(id, node.file_index),
+                            "f2" | "shift+f6" => rename(id, node.file_index),
                             "f6" => move_entry(id, node.is_dir),
                             "delete" | "backspace" => tree_ops::begin_delete(id),
                             "mod+x" | "mod+c" => tree_ops::copy(id, key == "mod+c"),

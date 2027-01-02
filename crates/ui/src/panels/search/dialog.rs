@@ -49,12 +49,25 @@ pub(crate) fn show_window() {
         .get(&root)
         .cloned()
         .unwrap_or_default();
+    let selected = crate::plugins::EditorTarget::active()
+        .api()
+        .map(|(_, api)| api.selected_text())
+        .unwrap_or_default();
+    let prefilled = !selected.is_empty() && !selected.contains(['\n', '\r']);
+    let changed_query = prefilled && state().with_untracked(|s| s.options.query != selected);
+    if changed_query {
+        edit(|s| s.options.query = selected);
+    }
     dialog().update(|d| {
         d.history = history;
         d.visible = true;
         d.index = 0;
     });
-    schedule();
+    if changed_query {
+        search();
+    } else {
+        schedule();
+    }
 }
 pub(super) fn schedule() {
     if !visible() || state().with_untracked(|s| s.writing || s.options.query.is_empty()) {

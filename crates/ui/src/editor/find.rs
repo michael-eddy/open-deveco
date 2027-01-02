@@ -348,6 +348,7 @@ pub(super) fn bar(target: EditorTarget) -> impl IntoElement {
                                 .test_id("find.query")
                                 .max_w(px(380.))
                                 .auto_focus(true)
+                                .submit_behavior(SubmitBehavior::Submit)
                                 .min_w(px(116.))
                                 .flex_1()
                                 .placeholder(tr_string("lookup.find"))
@@ -415,6 +416,7 @@ pub(super) fn bar(target: EditorTarget) -> impl IntoElement {
                             text_field_with_ref(value)
                                 .test_id("find.value")
                                 .max_w(px(380.))
+                                .submit_behavior(SubmitBehavior::Submit)
                                 .min_w(px(116.))
                                 .flex_1()
                                 .placeholder(tr_string("lookup.replace"))
@@ -530,6 +532,25 @@ mod tests {
         app.wait_for_gone("id:find.query", std::time::Duration::from_secs(1))?;
         app.press_key("ctrl+f")?;
         app.wait_for("id:find.query")?;
+        app.press_key("escape")?;
+        app.wait_for_gone("id:find.query", std::time::Duration::from_secs(1))
+    }
+
+    #[test]
+    fn enter_shift_enter_and_escape_stay_focused_in_find_query() -> Result<(), String> {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Harness>());
+        config.viewport = nsh_engine::Size::new(px(1024.), px(540.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("Buffer fox fox fox")?;
+        app.press_key("ctrl+f")?;
+        app.type_text("id:find.query", "fox")?;
+        app.wait_for("0 / 3")?;
+        app.press_key("enter")?;
+        app.wait_for("1 / 3")?;
+        app.press_key("enter")?;
+        app.wait_for("2 / 3")?;
+        app.press_key("shift+enter")?;
+        app.wait_for("1 / 3")?;
         app.press_key("escape")?;
         app.wait_for_gone("id:find.query", std::time::Duration::from_secs(1))
     }

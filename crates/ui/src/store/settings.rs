@@ -997,6 +997,27 @@ fn target_matches(a: &SettingsLocation, b: &SettingsLocation) -> bool {
     a.page == b.page && a.plugin == b.plugin && a.section == b.section
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct ValidationFocus {
+    field: Option<&'static str>,
+    nonce: u64,
+}
+
+pub(crate) fn settings_validation_focus() -> Option<(&'static str, u64)> {
+    crate::projects::local::<ValidationFocus>().with(|state| state.field.map(|f| (f, state.nonce)))
+}
+
+fn request_validation_focus(field: &'static str) {
+    crate::projects::local::<ValidationFocus>().update(|state| {
+        state.field = Some(field);
+        state.nonce = state.nonce.wrapping_add(1);
+    });
+}
+
+fn clear_validation_focus() {
+    crate::projects::local::<ValidationFocus>().update(|state| state.field = None);
+}
+
 pub fn settings_page() -> SettingsPage {
     state().with(|s| s.settings_page)
 }
@@ -2621,11 +2642,26 @@ fn persist_toolchain(close: bool) {
         || changes.log.is_some()
         || changes.keys.is_some();
     let saved_status = saved_settings_status_key(saved_toolchain, saved_settings);
+    if let Err(issue) = crate::windows::settings::validate_issue(&prefs) {
+        if let Some(page) = issue.page {
+            select_settings_page(page);
+        }
+        if let Some(field) = issue.field {
+            request_validation_focus(field);
+        }
+        state().update(|s| {
+            s.preference_error = Some(issue.message.clone().into());
+            s.status_message = StatusText::Custom(
+                format!("{}: {}", nsh_core::t!("status.save_failed"), issue.message).into(),
+            );
+            push_log(s, format!("[settings] {}", s.status_message.resolve()));
+        });
+        return;
+    }
+    clear_validation_focus();
     let ai_failed = std::cell::Cell::new(false);
     let persist = || -> open_deveco_core::CoreResult<()> {
         // Finish validating every draft before making changes to any page.
-        crate::windows::settings::validate(&prefs)
-            .map_err(open_deveco_core::CoreError::InvalidInput)?;
         let listener = mcp::prepare()?;
         quality_settings::validate().map_err(open_deveco_core::CoreError::InvalidInput)?;
         let ai_submission = match assistant_draft::prepare() {

@@ -7,11 +7,36 @@ mod editor_options;
 mod escape;
 pub(crate) use escape::register_local_search;
 
+pub(crate) struct ValidationIssue {
+    pub(crate) page: Option<SettingsPage>,
+    pub(crate) field: Option<&'static str>,
+    pub(crate) message: String,
+}
+
+pub(crate) fn validate_issue(
+    prefs: &open_deveco_core::IdePreferences,
+) -> Result<(), ValidationIssue> {
+    if let Some(issue) = editor_options::invalid_issue(&prefs.editor_options) {
+        return Err(issue);
+    }
+    for result in [
+        advanced::validate(prefs),
+        customization::validate(&prefs.customization),
+        developer_tools::validate(&prefs.developer_tools),
+    ] {
+        if let Err(message) = result {
+            return Err(ValidationIssue {
+                page: None,
+                field: None,
+                message,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(prefs: &open_deveco_core::IdePreferences) -> Result<(), String> {
-    editor_options::validate(&prefs.editor_options)?;
-    advanced::validate(prefs)?;
-    customization::validate(&prefs.customization)?;
-    developer_tools::validate(&prefs.developer_tools)
+    validate_issue(prefs).map_err(|issue| issue.message)
 }
 
 pub(crate) fn sanitize(prefs: &mut open_deveco_core::IdePreferences) {

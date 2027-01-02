@@ -152,15 +152,29 @@ pub(super) fn labels(page: SettingsPage) -> &'static [&'static str] {
     }
 }
 
-pub(super) fn validate(options: &open_deveco_core::EditorOptions) -> Result<(), String> {
+pub(super) fn invalid_issue(
+    options: &open_deveco_core::EditorOptions,
+) -> Option<crate::windows::settings::ValidationIssue> {
     if !(1..=1000).contains(&options.editor_tabs.limit) {
-        return Err(nsh_core::t!("editor_options.invalid_limit"));
+        return Some(crate::windows::settings::ValidationIssue {
+            page: Some(SettingsPage::EditorTabs),
+            field: Some("editor_options.limit"),
+            message: nsh_core::t!("editor_options.invalid_limit"),
+        });
     }
     if !(1..=10).contains(&options.sticky_lines.max_lines) {
-        return Err(nsh_core::t!("editor_options.invalid_sticky"));
+        return Some(crate::windows::settings::ValidationIssue {
+            page: Some(SettingsPage::EditorGeneral),
+            field: None,
+            message: nsh_core::t!("editor_options.invalid_sticky"),
+        });
     }
     if !(20..=320).contains(&options.general.ruler_column) {
-        return Err(nsh_core::t!("editor_options.invalid_ruler"));
+        return Some(crate::windows::settings::ValidationIssue {
+            page: Some(SettingsPage::EditorGeneral),
+            field: None,
+            message: nsh_core::t!("editor_options.invalid_ruler"),
+        });
     }
     let styles = [
         options.code_style.arkts,
@@ -175,13 +189,38 @@ pub(super) fn validate(options: &open_deveco_core::EditorOptions) -> Result<(), 
         .flatten()
         .any(|style| !style.blank_line_rules().valid())
     {
-        return Err(nsh_core::t!("editor_options.invalid_blank_lines"));
+        return Some(crate::windows::settings::ValidationIssue {
+            page: Some(SettingsPage::CodeStyle),
+            field: None,
+            message: nsh_core::t!("editor_options.invalid_blank_lines"),
+        });
     }
-    Ok(())
+    None
+}
+
+pub(super) fn validate(options: &open_deveco_core::EditorOptions) -> Result<(), String> {
+    match invalid_issue(options) {
+        Some(issue) => Err(issue.message),
+        None => Ok(()),
+    }
 }
 
 fn limit_field() -> View {
     let invalid = || store::draft_pref(|p| validate(&p.editor_options).is_err());
+    let input = element_ref();
+    let focus_nonce = computed(|| {
+        store::settings_validation_focus()
+            .filter(|(field, _)| *field == "editor_options.limit")
+            .map(|(_, nonce)| nonce)
+    });
+    effect(move || {
+        if focus_nonce.get().is_some() {
+            nsh_core::element::after_render(move || {
+                input.reveal(Default::default());
+                input.focus();
+            });
+        }
+    });
     view()
         .w_full()
         .flex_col()
@@ -189,6 +228,7 @@ fn limit_field() -> View {
         .child(form_row(
             "editor_options.limit",
             text_field()
+                .element_ref(&input)
                 .test_id("editor_options.limit")
                 .w(px(96.))
                 .value(|| {

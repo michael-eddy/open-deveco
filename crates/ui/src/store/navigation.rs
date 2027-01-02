@@ -78,20 +78,43 @@ pub(super) struct Navigation {
 }
 
 fn snippet(content: Option<&str>, line1: u32) -> (Vec<(u32, String)>, usize) {
+    const WINDOW: usize = SNIPPET_RADIUS * 2 + 1;
     let Some(content) = content else {
         return (vec![(line1.max(1), String::new())], 0);
     };
-    let lines: Vec<&str> = content.split('\n').collect();
-    let target_idx = (line1.saturating_sub(1) as usize).min(lines.len().saturating_sub(1));
+    let desired = line1.saturating_sub(1) as usize;
+    let stop_after = desired.saturating_add(SNIPPET_RADIUS).saturating_add(1);
+    let mut ring = [(0usize, 0usize); WINDOW];
+    let mut line_start = 0usize;
+    let mut line_idx = 0usize;
+    let mut stopped_early = false;
+    let bytes = content.as_bytes();
+    for (pos, &byte) in bytes.iter().enumerate() {
+        if byte == b'\n' {
+            ring[line_idx % WINDOW] = (line_start, pos);
+            line_start = pos + 1;
+            line_idx += 1;
+            if line_idx == stop_after {
+                stopped_early = true;
+                break;
+            }
+        }
+    }
+    let total = if stopped_early {
+        line_idx
+    } else {
+        ring[line_idx % WINDOW] = (line_start, bytes.len());
+        line_idx + 1
+    };
+    let target_idx = desired.min(total - 1);
     let start = target_idx.saturating_sub(SNIPPET_RADIUS);
-    let end = (target_idx + SNIPPET_RADIUS + 1).min(lines.len());
-    let rows = lines[start..end]
-        .iter()
-        .enumerate()
-        .map(|(i, line)| {
+    let end = (target_idx + SNIPPET_RADIUS + 1).min(total);
+    let rows = (start..end)
+        .map(|idx| {
+            let (s, e) = ring[idx % WINDOW];
             (
-                (start + i + 1) as u32,
-                line.trim_end_matches('\r').to_owned(),
+                (idx + 1) as u32,
+                content[s..e].trim_end_matches('\r').to_owned(),
             )
         })
         .collect();
@@ -1998,6 +2021,48 @@ mod tests {
                 .map(|m| m.mnemonic),
             Some(Some('1'))
         );
+    }
+
+    #[test]
+    fn snippet_matches_split_semantics_for_edges_crlf_and_unicode() {
+        fn reference(content: Option<&str>, line1: u32) -> (Vec<(u32, String)>, usize) {
+            let Some(content) = content else {
+                return (vec![(line1.max(1), String::new())], 0);
+            };
+            let lines: Vec<&str> = content.split('\n').collect();
+            let target_idx = (line1.saturating_sub(1) as usize).min(lines.len().saturating_sub(1));
+            let start = target_idx.saturating_sub(SNIPPET_RADIUS);
+            let end = (target_idx + SNIPPET_RADIUS + 1).min(lines.len());
+            let rows = lines[start..end]
+                .iter()
+                .enumerate()
+                .map(|(i, line)| {
+                    (
+                        (start + i + 1) as u32,
+                        line.trim_end_matches('\r').to_owned(),
+                    )
+                })
+                .collect();
+            (rows, target_idx - start)
+        }
+
+        for content in [
+            None,
+            Some(""),
+            Some("single"),
+            Some("\n"),
+            Some("a\r\nb\r\n"),
+            Some("一\r\n二\n\n四\n五\n六\n七\n八\n九\n十\n"),
+            Some("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10"),
+        ] {
+            for line1 in [0, 1, 2, 5, 6, 10, 11, 50] {
+                assert_eq!(
+                    snippet(content, line1),
+                    reference(content, line1),
+                    "content={content:?} line1={line1}"
+                );
+            }
+        }
     }
 
     #[test]

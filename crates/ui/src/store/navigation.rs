@@ -531,10 +531,20 @@ pub(crate) fn parse_target(value: &str, at: u32, text: &str) -> Option<(u32, u32
         line.trim().parse().ok()?
     };
     let column = column.trim().parse::<u32>().ok()?;
-    let row = text
-        .split('\n')
-        .nth(line.checked_sub(1)? as usize)?
-        .trim_end_matches('\r');
+    let requested_idx = line.checked_sub(1)? as usize;
+    let mut last_idx = 0usize;
+    let mut last_row = "";
+    let mut found = None;
+    for (idx, row) in text.split('\n').enumerate() {
+        last_idx = idx;
+        last_row = row;
+        if idx == requested_idx {
+            found = Some((line, row));
+            break;
+        }
+    }
+    let (line, row) = found.unwrap_or(((last_idx + 1) as u32, last_row));
+    let row = row.trim_end_matches('\r');
     let offset = column.checked_sub(1)? as usize;
     if offset > row.encode_utf16().count()
         || row
@@ -1848,7 +1858,10 @@ mod tests {
             (":6", Some((2, 6))),
             ("3:1", Some((3, 1))),
             ("2:2", None),
-            ("4", None),
+            ("4", Some((3, 1))),
+            ("9999", Some((3, 1))),
+            ("-1", None),
+            ("abc", None),
             ("0", None),
             ("1:0", None),
             ("", None),
@@ -1856,6 +1869,11 @@ mod tests {
         ] {
             assert_eq!(parse_target(value, 2, text), want, "{value}");
         }
+        // Without trailing newline, clamping targets the last reachable line.
+        let no_eof_nl = "one\ntwo";
+        assert_eq!(parse_target("9999", 1, no_eof_nl), Some((2, 1)));
+        assert_eq!(parse_target("9999:4", 1, no_eof_nl), Some((2, 4)));
+        assert_eq!(parse_target("9999:5", 1, no_eof_nl), None);
     }
     #[test]
     fn history_availability_matches_the_next_surviving_location_both_ways() {

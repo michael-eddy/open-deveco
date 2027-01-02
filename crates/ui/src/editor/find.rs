@@ -7,7 +7,9 @@ use crate::{
     store,
 };
 use nsh_base::{
-    editor::{EditorApi, EditorCommand, EditorSearch, EditorSearchResult},
+    editor::{
+        EditorApi, EditorCommand, EditorPosition, EditorSearch, EditorSearchResult, EditorSelection,
+    },
     theme,
 };
 use nsh_core::prelude::*;
@@ -19,6 +21,18 @@ struct Find {
     replace: bool,
     value: String,
     focus: u64,
+    select_first: bool,
+    select_origin: Option<EditorPosition>,
+}
+
+fn selection_start(api: &EditorApi) -> Option<EditorPosition> {
+    api.selections().last().map(|s| {
+        if (s.anchor.line, s.anchor.column) <= (s.head.line, s.head.column) {
+            s.anchor
+        } else {
+            s.head
+        }
+    })
 }
 fn state() -> Signal<Find> {
     crate::projects::local::<Find>()
@@ -35,12 +49,15 @@ pub(crate) fn open(replace: bool) {
     }
     let Some((_, api)) = target.api() else { return };
     let selected = api.selected_text();
+    let origin = selection_start(&api);
     state().update(|s| {
         s.target = Some(target);
         s.replace = replace;
         s.focus += 1;
+        s.select_origin = origin;
         if !selected.is_empty() && !selected.contains('\n') {
             s.search.query = selected.into();
+            s.select_first = true;
         }
     });
 }
@@ -173,8 +190,31 @@ pub(super) fn query(target: EditorTarget) -> Option<EditorSearch> {
     state().with(|s| (s.target == Some(target)).then(|| s.search.clone()))
 }
 pub(super) fn result(target: EditorTarget, r: &EditorSearchResult) {
-    if state().with_untracked(|s| s.target == Some(target)) {
-        crate::projects::local::<EditorSearchResult>().set(r.clone());
+    if !state().with_untracked(|s| s.target == Some(target)) {
+        return;
+    }
+    crate::projects::local::<EditorSearchResult>().set(r.clone());
+    let (select_first, origin) = state().with_untracked(|s| {
+        (
+            s.select_first && !s.search.query.is_empty(),
+            s.select_origin,
+        )
+    });
+    if select_first && r.count > 0 && r.current.is_none() {
+        state().update(|s| s.select_first = false);
+        crate::projects::after_render(move || {
+            if state().with_untracked(|s| s.target == Some(target) && !s.search.query.is_empty())
+                && target.visible()
+                && let Some((_, api)) = target.api()
+            {
+                if let Some(origin) = origin {
+                    api.set_selections(vec![EditorSelection::caret(origin)]);
+                }
+                api.run(EditorCommand::FindNext);
+            }
+        });
+    } else if r.current.is_some() || r.count == 0 {
+        state().update(|s| s.select_first = false);
     }
 }
 fn act(task: impl FnOnce(&EditorApi)) {
@@ -187,9 +227,17 @@ fn act(task: impl FnOnce(&EditorApi)) {
     }
 }
 fn next() {
+    state().update(|s| {
+        s.select_first = false;
+        s.select_origin = None;
+    });
     act(|a| a.run(EditorCommand::FindNext))
 }
 fn previous() {
+    state().update(|s| {
+        s.select_first = false;
+        s.select_origin = None;
+    });
     act(|a| a.run(EditorCommand::FindPrevious))
 }
 fn replace(all: bool) {
@@ -215,7 +263,11 @@ fn replace(all: bool) {
 }
 fn clear() {
     crate::projects::local::<EditorSearchResult>().set(Default::default());
-    state().update(|s| s.target = None);
+    state().update(|s| {
+        s.target = None;
+        s.select_first = false;
+        s.select_origin = None;
+    });
 }
 pub(super) fn clear_split() {
     if state().with_untracked(|s| s.target.is_some_and(|target| !target.group().is_primary())) {
@@ -353,7 +405,17 @@ pub(super) fn bar(target: EditorTarget) -> impl IntoElement {
                                 .placeholder(tr_string("lookup.find"))
                                 .value(|| state().with(|s| s.search.query.to_string()))
                                 .on_change(|v: &str| {
-                                    state().update(|s| s.search.query = v.to_owned().into())
+                                    let origin =
+                                        state().with_untracked(|s| s.target).and_then(|t| {
+                                            t.api().and_then(|(_, api)| selection_start(&api))
+                                        });
+                                    state().update(|s| {
+                                        s.search.query = v.to_owned().into();
+                                        s.select_first = !v.is_empty();
+                                        if s.select_origin.is_none() {
+                                            s.select_origin = origin;
+                                        }
+                                    })
                                 })
                                 .on_submit(|_: &str| next()),
                         )
@@ -362,22 +424,34 @@ pub(super) fn bar(target: EditorTarget) -> impl IntoElement {
                             tr("panels.search_case"),
                             || state().with(|s| s.search.case_sensitive),
                             || {
-                                state()
-                                    .update(|s| s.search.case_sensitive = !s.search.case_sensitive)
+                                state().update(|s| {
+                                    s.search.case_sensitive = !s.search.case_sensitive;
+                                    s.select_first = !s.search.query.is_empty();
+                                })
                             },
                         ))
                         .child(icon_button(
                             Lucide::WholeWord,
                             tr("lookup.word"),
                             || state().with(|s| s.search.whole_word),
-                            || state().update(|s| s.search.whole_word = !s.search.whole_word),
+                            || {
+                                state().update(|s| {
+                                    s.search.whole_word = !s.search.whole_word;
+                                    s.select_first = !s.search.query.is_empty();
+                                })
+                            },
                         ))
                         .child(
                             icon_button(
                                 Lucide::Regex,
                                 tr("lookup.regex"),
                                 || state().with(|s| s.search.regex),
-                                || state().update(|s| s.search.regex = !s.search.regex),
+                                || {
+                                    state().update(|s| {
+                                        s.search.regex = !s.search.regex;
+                                        s.select_first = !s.search.query.is_empty();
+                                    })
+                                },
                             )
                             .test_id("find.regex"),
                         )
@@ -508,7 +582,7 @@ mod tests {
         app.wait_for("id:find.query")?;
         app.type_text("id:find.query", "abc")?;
         app.type_text("id:find.value", "right")?;
-        app.wait_for("0 / 1")?;
+        app.wait_for("1 / 1")?;
         for selector in ["id:find.all", "id:find.close"] {
             let bounds = app.screen().layout(selector)?.unwrap().bounds;
             assert!(bounds.right() <= px(684.) && bounds.size.width > px(0.));
@@ -542,8 +616,10 @@ mod tests {
         app.wait_for("Buffer fox fox fox")?;
         app.press_key("ctrl+f")?;
         app.type_text("id:find.query", "fox")?;
-        app.wait_for("0 / 3")?;
+        app.wait_for("1 / 3")?;
         app.press("id:find.next")?;
+        app.wait_for("2 / 3")?;
+        app.press("id:find.prev")?;
         app.wait_for("1 / 3")?;
         app.press("id:find.prev")?;
         app.wait_for("3 / 3")?;

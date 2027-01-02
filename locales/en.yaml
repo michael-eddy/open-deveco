@@ -484,6 +484,7 @@ run_config:
   invalid_before_launch_missing: "Before-Launch step references a missing configuration"
   invalid_before_launch_unsupported: "Before-Launch step references a configuration type that cannot be nested"
   invalid_before_launch_cycle: "Before-Launch configuration references form a cycle"
+  invalid_before_launch_external_tool: "Before-Launch external tool step must specify a command"
   plugin_empty: "No plugin run configuration types are currently registered or authorized."
   plugin_runnable: "Matched Runnable"
   hvigor_task: "Hvigor Task"

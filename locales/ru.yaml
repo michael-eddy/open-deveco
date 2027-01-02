@@ -484,6 +484,7 @@ run_config:
   invalid_before_launch_missing: "Шаг перед запуском ссылается на отсутствующую конфигурацию"
   invalid_before_launch_unsupported: "Шаг перед запуском ссылается на тип конфигурации, который нельзя вложить"
   invalid_before_launch_cycle: "Ссылки конфигураций перед запуском образуют цикл"
+  invalid_before_launch_external_tool: "Шаг внешнего инструмента перед запуском должен содержать команду"
   plugin_empty: "Нет зарегистрированных или разрешённых типов конфигураций плагинов."
   plugin_runnable: "Сопоставленная задача"
   hvigor_task: "Задача Hvigor"

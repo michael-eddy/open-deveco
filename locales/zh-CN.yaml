@@ -484,6 +484,7 @@ run_config:
   invalid_before_launch_missing: "启动前步骤引用了不存在的配置"
   invalid_before_launch_unsupported: "启动前步骤引用了无法嵌套的配置类型"
   invalid_before_launch_cycle: "启动前配置引用形成循环"
+  invalid_before_launch_external_tool: "启动前外部工具步骤的命令不能为空"
   plugin_empty: "当前尚未注册或授权任何插件运行配置类型。"
   plugin_runnable: "匹配的可运行目标"
   hvigor_task: "Hvigor 任务"

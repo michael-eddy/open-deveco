@@ -2721,29 +2721,40 @@ fn validate_before_launch_references(items: &[RunConfiguration]) -> Result<(), V
             continue;
         }
         for step in &config.before_launch {
-            let open_deveco_core::BeforeLaunchStep::RunConfiguration { name } = step else {
-                continue;
-            };
-            if *name == config.name {
-                return Err(ValidationError {
-                    row,
-                    field: ValidationField::BeforeLaunch,
-                    key: "run_config.invalid_before_launch_cycle",
-                });
-            }
-            let Some(target) = items.iter().find(|item| item.name == *name) else {
-                return Err(ValidationError {
-                    row,
-                    field: ValidationField::BeforeLaunch,
-                    key: "run_config.invalid_before_launch_missing",
-                });
-            };
-            if !before_launch_target_supported(target.kind) {
-                return Err(ValidationError {
-                    row,
-                    field: ValidationField::BeforeLaunch,
-                    key: "run_config.invalid_before_launch_unsupported",
-                });
+            match step {
+                open_deveco_core::BeforeLaunchStep::ExternalTool { command } => {
+                    if command.trim().is_empty() {
+                        return Err(ValidationError {
+                            row,
+                            field: ValidationField::BeforeLaunch,
+                            key: "run_config.invalid_before_launch_external_tool",
+                        });
+                    }
+                }
+                open_deveco_core::BeforeLaunchStep::RunConfiguration { name } => {
+                    if *name == config.name {
+                        return Err(ValidationError {
+                            row,
+                            field: ValidationField::BeforeLaunch,
+                            key: "run_config.invalid_before_launch_cycle",
+                        });
+                    }
+                    let Some(target) = items.iter().find(|item| item.name == *name) else {
+                        return Err(ValidationError {
+                            row,
+                            field: ValidationField::BeforeLaunch,
+                            key: "run_config.invalid_before_launch_missing",
+                        });
+                    };
+                    if !before_launch_target_supported(target.kind) {
+                        return Err(ValidationError {
+                            row,
+                            field: ValidationField::BeforeLaunch,
+                            key: "run_config.invalid_before_launch_unsupported",
+                        });
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -4650,8 +4661,44 @@ mod tests {
             )
         );
 
+        assert_eq!(
+            collected_before_launch_error(vec![before_launch_item(
+                "A",
+                App,
+                vec![open_deveco_core::BeforeLaunchStep::ExternalTool {
+                    command: String::new(),
+                }]
+            )]),
+            (
+                ValidationField::BeforeLaunch,
+                "run_config.invalid_before_launch_external_tool"
+            )
+        );
+        assert_eq!(
+            collected_before_launch_error(vec![before_launch_item(
+                "A",
+                App,
+                vec![open_deveco_core::BeforeLaunchStep::ExternalTool {
+                    command: "   \t  ".into(),
+                }]
+            )]),
+            (
+                ValidationField::BeforeLaunch,
+                "run_config.invalid_before_launch_external_tool"
+            )
+        );
+
         let valid = vec![
-            before_launch_item("A", App, vec![before_launch_reference("B")]),
+            before_launch_item(
+                "A",
+                App,
+                vec![
+                    open_deveco_core::BeforeLaunchStep::ExternalTool {
+                        command: "tool.id".into(),
+                    },
+                    before_launch_reference("B"),
+                ],
+            ),
             before_launch_item("B", HvigorTask, vec![before_launch_reference("C")]),
             before_launch_item("C", Plugin, Vec::new()),
         ];
@@ -4716,5 +4763,69 @@ mod tests {
         .unwrap();
         app.wait_for("id:check-invalid-before-launch")?;
         app.press("id:check-invalid-before-launch")
+    }
+
+    #[test]
+    fn apply_rejects_empty_before_launch_external_tool_and_allows_repair() -> Result<(), String> {
+        #[component]
+        fn EmptyExternalToolHarness() -> impl IntoElement {
+            crate::projects::test_scope();
+            crate::theme::apply_ide_theme();
+            crate::i18n::init_i18n(crate::i18n::LanguageOption::En);
+            view().child(
+                crate::controls::primary_button("Check", || {
+                    let project = ProjectInfo {
+                        arkui_x: None,
+                        name: "Demo".into(),
+                        root: "demo".into(),
+                        bundle_name: None,
+                        modules: Vec::new(),
+                        products: Vec::new(),
+                        build_modes: Vec::new(),
+                    };
+                    seed_profiles_for_test(
+                        project,
+                        RunConfigurations {
+                            items: vec![before_launch_item(
+                                "A",
+                                open_deveco_core::RunConfigurationKind::App,
+                                vec![open_deveco_core::BeforeLaunchStep::ExternalTool {
+                                    command: "   ".into(),
+                                }],
+                            )],
+                            active: 0,
+                        },
+                    );
+                    open();
+                    assert!(!apply(false));
+                    assert_eq!(
+                        error().as_deref(),
+                        Some(
+                            nsh_core::t!("run_config.invalid_before_launch_external_tool").as_ref()
+                        )
+                    );
+                    assert_eq!(
+                        active_issue().map(|issue| (issue.row, issue.field)),
+                        Some((0, ValidationField::BeforeLaunch))
+                    );
+                    update(|draft| {
+                        draft.config.before_launch.clear();
+                    });
+                    assert!(apply(false));
+                    assert!(error().is_none());
+                    assert!(
+                        state().with_untracked(|s| s.profiles.items[0].before_launch.is_empty())
+                    );
+                })
+                .test_id("check-empty-external-tool"),
+            )
+        }
+
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_testing::windowed_root::<EmptyExternalToolHarness>(),
+        ))
+        .unwrap();
+        app.wait_for("id:check-empty-external-tool")?;
+        app.press("id:check-empty-external-tool")
     }
 }

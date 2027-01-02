@@ -35,6 +35,7 @@ pub(crate) fn validate_issue(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn validate(prefs: &open_deveco_core::IdePreferences) -> Result<(), String> {
     validate_issue(prefs).map_err(|issue| issue.message)
 }

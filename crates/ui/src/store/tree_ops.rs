@@ -556,6 +556,53 @@ mod tests {
         crate::panels::project_tree::left_explorer_panel()
     }
 
+    #[component]
+    fn ShiftF6Explorer() -> impl IntoElement {
+        crate::theme::apply_ide_theme();
+        crate::i18n::init_i18n(crate::i18n::LanguageOption::En);
+        seed_sample_workspace_tree();
+        crate::workbench::apply_keymap(Default::default());
+        crate::workbench::bind(false);
+        view()
+            .size_full()
+            .flex_col()
+            .child(text(|| {
+                if state().with(|s| {
+                    s.editing_symbol
+                        || matches!(s.status_message, StatusText::Key("status.rename_no_symbol"))
+                }) {
+                    "symbol-rename-triggered"
+                } else {
+                    "symbol-rename-idle"
+                }
+            }))
+            .child(crate::panels::project_tree::left_explorer_panel())
+    }
+
+    #[test]
+    fn shift_f6_renames_focused_file_and_directory_and_escape_restores_selection()
+    -> Result<(), String> {
+        let mut ui = Headless::start(EngineConfig::new(nsh_testing::windowed_root::<
+            ShiftF6Explorer,
+        >()))
+        .unwrap();
+        let index = "id:project-node:entry/src/Index.ets";
+        let tools = "id:project-node:tools";
+        ui.wait_for(index)?;
+        ui.wait_for(tools)?;
+
+        for target in [index, tools] {
+            ui.press(target)?;
+            ui.press_key("shift+f6")?;
+            ui.wait_for("id:tree-edit")?;
+            ui.wait_for("symbol-rename-idle")?;
+            ui.press_key("escape")?;
+            ui.wait_for_gone("id:tree-edit", Duration::from_secs(1))?;
+            assert!(ui.screen().selected(target)?);
+        }
+        Ok(())
+    }
+
     #[test]
     fn range_selection_keeps_the_editor_and_folder_rename_can_be_cancelled() -> Result<(), String> {
         let mut ui =

@@ -534,6 +534,10 @@ fn header() -> View {
                         .on_submit(|_: &str| {
                             if dialog::visible() {
                                 dialog::remember();
+                                if dialog::has_hit() {
+                                    dialog::open_selected();
+                                    return;
+                                }
                             }
                             search();
                         }),

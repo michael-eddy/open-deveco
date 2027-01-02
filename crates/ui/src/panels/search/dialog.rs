@@ -407,6 +407,12 @@ fn refresh_lines(path: &std::path::Path, text: &str) {
     });
 }
 
+pub(super) fn has_hit() -> bool {
+    state().with_untracked(|s| !s.hits.is_empty()) && source(false, |s| s.hit.is_some())
+}
+pub(super) fn open_selected() {
+    jump(false);
+}
 fn jump(dock: bool) {
     if let Some(h) = source(dock, |s| s.hit.clone()) {
         if !dock {
@@ -784,10 +790,28 @@ fn result(dock: bool, i: usize, hit: &Hit) -> View {
         format!("{}:{}", hit.relative_path, hit.line)
     };
     let line = SharedString::from(hit.preview.trim().to_owned());
+    let focused = signal(false);
     let target = element_ref();
+    target.on_focus_in(move || focused.set(true));
+    target.on_focus_out(move || focused.set(false));
     effect(move || {
         if active() {
             nsh_core::element::after_render(move || target.reveal(Default::default()));
+        }
+    });
+    effect(move || {
+        if focused.get() {
+            nsh_core::element::on_key_with(
+                "enter",
+                nsh_core::element::KeyOptions {
+                    for_focus: true,
+                    ..Default::default()
+                },
+                move |_| {
+                    select(dock, i);
+                    jump(dock);
+                },
+            );
         }
     });
     let mut item = row().h(px(25.)).flex_shrink_0().child(

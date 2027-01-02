@@ -161,10 +161,13 @@ pub(crate) fn create_arkts(
     root: &Path,
     name: &Path,
     template: FileTemplate,
-    done: impl FnOnce(Result<(), String>) + 'static,
+    done: impl FnOnce(Result<(), EntryError>) + 'static,
 ) {
     let Some(paths) = paths(name, &template) else {
-        done(Err(nsh_core::t!("customization.bad_file")));
+        done(Err(EntryError {
+            message: nsh_core::t!("customization.bad_file").into(),
+            detail: None,
+        }));
         return;
     };
     let (header, includes) = editor_pref(|p| {
@@ -188,14 +191,17 @@ pub(super) fn create(root: &Path, name: &Path) -> bool {
         return false;
     };
     let Some(paths) = paths(name, &plan.template) else {
-        state().update(|s| s.new_entry_error = Some(nsh_core::t!("customization.bad_file").into()));
+        state().update(|s| {
+            s.new_entry_error = Some(nsh_core::t!("customization.bad_file").into());
+            s.new_entry_error_detail = None;
+        });
         return true;
     };
     cancel_new_entry();
     create_plan(root, paths, plan, |result| {
         if let Err(error) = result {
-            set_status_custom(error.clone());
-            notices::post(notices::Level::Error, error, None);
+            set_status_custom(error.message.clone());
+            notices::post(notices::Level::Error, error.message, None);
         }
     });
     true
@@ -233,7 +239,7 @@ fn create_plan(
     root: &Path,
     paths: Vec<PathBuf>,
     plan: Choice,
-    done: impl FnOnce(Result<(), String>) + 'static,
+    done: impl FnOnce(Result<(), EntryError>) + 'static,
 ) {
     let root = root.to_path_buf();
     let target = root.join(&paths[0]);
@@ -254,7 +260,10 @@ fn create_plan(
     {
         Ok(bodies) => bodies,
         Err(error) => {
-            done(Err(error));
+            done(Err(EntryError {
+                message: error.into(),
+                detail: None,
+            }));
             return;
         }
     };
@@ -308,10 +317,7 @@ fn create_plan(
                     open_diagnostic_location(target, position.line + 1, position.column + 1);
                     done(Ok(()));
                 }
-                Err(error) => done(Err(format!(
-                    "{}: {error}",
-                    nsh_core::t!("status.err_create_failed")
-                ))),
+                Err(error) => done(Err(format_entry_error(false, &error))),
             }
         },
     );

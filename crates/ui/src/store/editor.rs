@@ -1054,6 +1054,10 @@ pub fn rename_error() -> Option<SharedString> {
     state().with(|s| s.rename_error.clone())
 }
 
+pub fn rename_error_detail() -> Option<SharedString> {
+    state().with(|s| s.rename_error_detail.clone())
+}
+
 pub(crate) const SYNTAX_LANGUAGES: [(&str, &str); 25] = [
     ("arkts", "ArkTS"),
     ("typescript", "TypeScript"),
@@ -2907,6 +2911,7 @@ pub fn begin_rename_tab(index: usize) {
         s.rename_target = Some(index);
         s.rename_draft = file.display_name.to_string();
         s.rename_error = None;
+        s.rename_error_detail = None;
         s.creating_entry = false;
         s.open_tool(LeftToolTab::Project);
         super::project::reveal_ancestors(s, index);
@@ -2920,6 +2925,7 @@ pub fn set_rename_draft(next: String) {
         } else {
             super::project::name_error(&next)
         };
+        s.rename_error_detail = None;
         s.rename_draft = next;
     });
 }
@@ -2930,6 +2936,7 @@ pub fn cancel_rename_tab() {
         s.rename_target = None;
         s.rename_draft.clear();
         s.rename_error = None;
+        s.rename_error_detail = None;
     });
 }
 
@@ -2942,7 +2949,10 @@ pub fn commit_rename_tab() {
             .and_then(|i| s.files.get(i))
             .is_some_and(|file| super::format::read_only(s, file))
     }) {
-        state().update(|s| s.rename_error = Some(nsh_core::t!("plugins.editor_readonly").into()));
+        state().update(|s| {
+            s.rename_error = Some(nsh_core::t!("plugins.editor_readonly").into());
+            s.rename_error_detail = None;
+        });
         return;
     }
     let script_move = state().with_untracked(|s| {
@@ -2972,6 +2982,7 @@ pub fn commit_rename_tab() {
         let new_name = s.rename_draft.trim().to_owned();
         if let Some(error) = super::project::name_error(&new_name) {
             s.rename_error = Some(error);
+            s.rename_error_detail = None;
             return;
         }
         let Some(file) = s.files.get(idx).cloned() else {
@@ -2982,10 +2993,12 @@ pub fn commit_rename_tab() {
             s.rename_target = None;
             s.rename_draft.clear();
             s.rename_error = None;
+            s.rename_error_detail = None;
             return;
         }
         let Some(parent_dir) = file.full_path.parent() else {
             s.rename_error = Some(nsh_core::t!("status.err_resolve_parent").into());
+            s.rename_error_detail = None;
             return;
         };
         let new_full_path = parent_dir.join(&new_name);
@@ -2993,8 +3006,9 @@ pub fn commit_rename_tab() {
             .project
             .rename_project_file(&file.full_path, &new_full_path)
         {
-            s.rename_error =
-                Some(format!("{}: {err}", nsh_core::t!("status.err_rename_failed")).into());
+            let formatted = super::project::format_entry_error(true, &err.to_string());
+            s.rename_error = Some(formatted.message);
+            s.rename_error_detail = formatted.detail;
             return;
         }
 
@@ -3082,6 +3096,7 @@ pub fn commit_rename_tab() {
         s.rename_target = None;
         s.rename_draft.clear();
         s.rename_error = None;
+        s.rename_error_detail = None;
         s.status_message = StatusText::Custom(
             format!(
                 "{}{} -> {}",

@@ -220,6 +220,7 @@ struct FileDraft {
     name: String,
     qualifier: ResourceQualifier,
     error: String,
+    error_detail: Option<SharedString>,
     busy: bool,
 }
 impl FileDraft {
@@ -361,13 +362,14 @@ fn dismiss() {
         state().set(None);
     }
 }
-fn complete(result: Result<(), String>) {
+fn complete(result: Result<(), store::EntryError>) {
     match result {
         Ok(()) => state().set(None),
         Err(error) => state().update(|s| {
             if let Some(d) = s {
                 d.busy = false;
-                d.error = error;
+                d.error = error.message.to_string();
+                d.error_detail = error.detail;
             }
         }),
     }
@@ -380,7 +382,10 @@ fn submit() {
         return;
     }
     let Some(path) = d.target() else {
-        edit(|d| d.error = nsh_core::t!("inline.invalid_name"));
+        edit(|d| {
+            d.error = nsh_core::t!("inline.invalid_name");
+            d.error_detail = None;
+        });
         return;
     };
     if !store::workspace_folders().contains(&d.root) {
@@ -436,7 +441,7 @@ fn submit() {
                     store::open_diagnostic_location(dest, 1, 1);
                 }
             }
-            complete(result);
+            complete(result.map_err(|raw| store::format_entry_error(false, &raw)));
         },
     );
 }
@@ -705,6 +710,7 @@ fn content() -> impl IntoElement {
                 .child(text(name).text_size(px(13.))),
         );
     }
+    let details_open = signal(false);
     dialog_surface(Lucide::FileCode, d.mode.key()).child(
         view()
             .flex_1()
@@ -728,7 +734,8 @@ fn content() -> impl IntoElement {
                     .value(|| {
                         state().with(|s| s.as_ref().map(|d| d.name.clone()).unwrap_or_default())
                     })
-                    .on_change(|v: &str| {
+                    .on_change(move |v: &str| {
+                        details_open.set(false);
                         edit(|d| {
                             d.name = v.to_owned();
                             if d.mode == Mode::Directory
@@ -738,7 +745,10 @@ fn content() -> impl IntoElement {
                             }
                         })
                     })
-                    .on_submit(|_: &str| submit()),
+                    .on_submit(move |_: &str| {
+                        details_open.set(false);
+                        submit();
+                    }),
             )
             .child((d.mode == Mode::Directory).then(qualifier_picker))
             .child((d.len() > 0).then(|| {
@@ -748,9 +758,62 @@ fn content() -> impl IntoElement {
             }))
             .child(scroll().flex_1().w_full().min_h(px(0.)).child(list))
             .child(
-                text(|| state().with(|s| s.as_ref().map(|d| d.error.clone()).unwrap_or_default()))
-                    .text_size(px(12.))
-                    .text_color(|| theme().destructive),
+                view()
+                    .w_full()
+                    .min_w(px(0.))
+                    .flex_col()
+                    .gap_0p5()
+                    .child(
+                        text(|| {
+                            state()
+                                .with(|s| s.as_ref().map(|d| d.error.clone()).unwrap_or_default())
+                        })
+                        .w_full()
+                        .text_size(px(12.))
+                        .text_color(|| theme().destructive),
+                    )
+                    .child(when(
+                        || state().with(|s| s.as_ref().is_some_and(|d| d.error_detail.is_some())),
+                        move || {
+                            view()
+                                .w_full()
+                                .min_w(px(0.))
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    crate::controls::button()
+                                        .test_id("new-template-error-details")
+                                        .self_start()
+                                        .on_press(move || details_open.update(|v| *v = !*v))
+                                        .child(
+                                            text(move || {
+                                                nsh_core::t!(if details_open.get() {
+                                                    "status.err_hide_details"
+                                                } else {
+                                                    "status.err_show_details"
+                                                })
+                                            })
+                                            .text_size(px(11.))
+                                            .text_color(|| theme().muted_foreground),
+                                        ),
+                                )
+                                .child(when(
+                                    move || details_open.get(),
+                                    move || {
+                                        text(|| {
+                                            state().with(|s| {
+                                                s.as_ref()
+                                                    .and_then(|d| d.error_detail.clone())
+                                                    .unwrap_or_default()
+                                            })
+                                        })
+                                        .w_full()
+                                        .text_size(px(11.))
+                                        .text_color(|| theme().muted_foreground)
+                                    },
+                                ))
+                        },
+                    )),
             ),
     )
 }

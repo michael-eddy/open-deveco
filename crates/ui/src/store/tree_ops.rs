@@ -417,6 +417,7 @@ pub(crate) fn begin(id: &SharedString, op: Edit) {
         s.creating_entry = false;
         s.rename_draft = value;
         s.rename_error = None;
+        s.rename_error_detail = None;
     });
     model().update(|s| s.input = Some((id.clone(), op)));
 }
@@ -439,7 +440,10 @@ pub(crate) fn submit() -> bool {
             .any(|part| !matches!(part, Component::Normal(_)))
         || (op != Edit::Move && super::project::name_error(draft.trim()).is_some())
     {
-        state().update(|s| s.rename_error = Some(nsh_core::t!("status.err_rename_failed").into()));
+        state().update(|s| {
+            s.rename_error = Some(nsh_core::t!("status.err_rename_failed").into());
+            s.rename_error_detail = None;
+        });
         return true;
     }
     let to = if op == Edit::Move {
@@ -452,7 +456,12 @@ pub(crate) fn submit() -> bool {
         return true;
     }
     if let Err(error) = transfer(&root, &[(from, to)], op == Edit::Duplicate) {
-        state().update(|s| s.rename_error = Some(error.to_string().into()));
+        let formatted =
+            super::project::format_entry_error(op != Edit::Duplicate, &error.to_string());
+        state().update(|s| {
+            s.rename_error = Some(formatted.message);
+            s.rename_error_detail = formatted.detail;
+        });
     } else {
         cancel_rename_tab();
     }

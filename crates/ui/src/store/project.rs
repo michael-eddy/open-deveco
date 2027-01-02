@@ -699,6 +699,7 @@ pub(crate) fn open_here_with_options(paths: Vec<PathBuf>, options: OpenOptions) 
         s.rename_target = None;
         s.rename_draft.clear();
         s.rename_error = None;
+        s.rename_error_detail = None;
         replace_resources(s, resources);
         s.pending_jump = None;
         refresh_active_lsp_analysis(&services, s);
@@ -1545,6 +1546,7 @@ pub(crate) fn open_project_async_with(paths: Vec<PathBuf>, options: OpenOptions)
                                 s.rename_target = None;
                                 s.rename_draft.clear();
                                 s.rename_error = None;
+                                s.rename_error_detail = None;
                                 s.pending_jump = None;
                                 refresh_active_lsp_analysis(&services, s);
                                 s.kit.reset();
@@ -3587,6 +3589,7 @@ pub fn begin_new_entry(parent_rel: String, is_dir: bool) {
         s.new_entry_is_dir = is_dir;
         s.new_entry_draft.clear();
         s.new_entry_error = None;
+        s.new_entry_error_detail = None;
     });
 }
 
@@ -3619,13 +3622,58 @@ pub fn new_entry_draft() -> String {
     state().with(|s| s.new_entry_draft.clone())
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EntryError {
+    pub(crate) message: SharedString,
+    pub(crate) detail: Option<SharedString>,
+}
+
+fn target_exists_path(raw: &str) -> Option<&str> {
+    let msg = raw.strip_prefix("invalid input: ").unwrap_or(raw);
+    let path = msg.strip_prefix("Target already exists:")?.trim();
+    (!path.is_empty()).then_some(path)
+}
+
+pub(crate) fn format_entry_error(rename: bool, raw: &str) -> EntryError {
+    if let Some(path) = target_exists_path(raw) {
+        log::warn!("Target entry conflict: {raw}");
+        let name = path
+            .rsplit(['/', '\\'])
+            .find(|part| !part.is_empty())
+            .unwrap_or(path);
+        let key = if rename {
+            "status.err_target_exists_rename"
+        } else {
+            "status.err_target_exists_create"
+        };
+        return EntryError {
+            message: nsh_core::t!(key).replace("{name}", name).into(),
+            detail: Some(path.to_owned().into()),
+        };
+    }
+    let key = if rename {
+        "status.err_rename_failed"
+    } else {
+        "status.err_create_failed"
+    };
+    EntryError {
+        message: format!("{}: {raw}", nsh_core::t!(key)).into(),
+        detail: None,
+    }
+}
+
 pub fn new_entry_error() -> Option<SharedString> {
     state().with(|s| s.new_entry_error.clone())
+}
+
+pub fn new_entry_error_detail() -> Option<SharedString> {
+    state().with(|s| s.new_entry_error_detail.clone())
 }
 
 pub fn set_new_entry_draft(next: String) {
     state().update(|s| {
         s.new_entry_error = name_error(&next);
+        s.new_entry_error_detail = None;
         s.new_entry_draft = next;
     });
 }
@@ -3636,6 +3684,7 @@ pub fn cancel_new_entry() {
         s.creating_entry = false;
         s.new_entry_draft.clear();
         s.new_entry_error = None;
+        s.new_entry_error_detail = None;
     });
 }
 
@@ -3653,7 +3702,10 @@ pub fn commit_new_entry() {
         return;
     }
     if let Some(error) = name_error(&name) {
-        state().update(|s| s.new_entry_error = Some(error));
+        state().update(|s| {
+            s.new_entry_error = Some(error);
+            s.new_entry_error_detail = None;
+        });
         return;
     }
     let rel_str = if parent.is_empty() {
@@ -3676,9 +3728,10 @@ pub fn commit_new_entry() {
         .project
         .create_project_entry(&root, &rel_path, is_dir)
     {
+        let formatted = format_entry_error(false, &err.to_string());
         state().update(|s| {
-            s.new_entry_error =
-                Some(format!("{}: {err}", nsh_core::t!("status.err_create_failed")).into());
+            s.new_entry_error = Some(formatted.message);
+            s.new_entry_error_detail = formatted.detail;
         });
         return;
     }
@@ -3686,6 +3739,7 @@ pub fn commit_new_entry() {
         s.creating_entry = false;
         s.new_entry_draft.clear();
         s.new_entry_error = None;
+        s.new_entry_error_detail = None;
         let p_id: SharedString = parent.into();
         s.collapsed_dirs.remove(&p_id);
     });
